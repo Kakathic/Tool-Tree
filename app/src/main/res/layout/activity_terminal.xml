@@ -90,7 +90,6 @@
                         android:textColorHint="#6A6A6A"
                         android:textSize="14sp" />
 
-                    <!-- Icon máy bay giấy gốc chỉ sang phải; xoay -90 độ để mũi nhọn hướng lên. -->
                     <ImageButton
                         android:id="@+id/terminal_input_send"
                         android:layout_width="36dp"
@@ -99,8 +98,7 @@
                         android:layout_margin="4dp"
                         android:background="@drawable/terminal_send_bg"
                         android:contentDescription="@string/terminal_send"
-                        android:padding="6dp"
-                        android:rotation="-90"
+                        android:padding="8dp"
                         android:scaleType="fitCenter"
                         android:src="@drawable/ic_chat_send"
                         app:tint="#6FA8FF" />
