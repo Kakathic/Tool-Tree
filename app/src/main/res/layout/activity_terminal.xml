@@ -53,46 +53,58 @@
                 android:orientation="horizontal"
                 android:paddingBottom="8dp">
 
-                <EditText
-                    android:id="@+id/terminal_input_edit"
+                <!-- Khung nhập kiểu chat: nền bo tròn, icon gửi nằm trong khung ở góc phải dưới.
+                     addStatesFromChildren giúp viền đổi sang xanh khi ô nhập được focus. -->
+                <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_gravity="center_vertical"
                     android:layout_marginStart="12dp"
                     android:layout_marginTop="4dp"
-                    android:layout_marginEnd="4dp"
+                    android:layout_marginEnd="12dp"
                     android:layout_marginBottom="4dp"
                     android:layout_weight="1"
-                    android:background="@drawable/terminal_input_line"
-                    android:gravity="center_vertical|start"
-                    android:hint="@string/terminal_input_hint"
-                    android:imeOptions="flagNoExtractUi"
-                    android:importantForAutofill="no"
-                    android:inputType="textMultiLine|textNoSuggestions"
-                    android:maxLines="5"
-                    android:minHeight="36dp"
-                    android:paddingStart="2dp"
-                    android:paddingTop="6dp"
-                    android:paddingEnd="2dp"
-                    android:paddingBottom="6dp"
-                    android:scrollbars="vertical"
-                    android:textColor="#FFFFFF"
-                    android:textColorHint="#6A6A6A"
-                    android:textSize="14sp" />
+                    android:addStatesFromChildren="true"
+                    android:background="@drawable/terminal_input_box"
+                    android:orientation="horizontal">
 
-                <!-- Icon máy bay giấy gốc chỉ sang phải; xoay -90 độ để mũi nhọn hướng lên. -->
-                <ImageButton
-                    android:id="@+id/terminal_input_send"
-                    android:layout_width="40dp"
-                    android:layout_height="40dp"
-                    android:layout_gravity="bottom"
-                    android:layout_marginEnd="4dp"
-                    android:background="@drawable/terminal_send_bg"
-                    android:contentDescription="@string/terminal_send"
-                    android:padding="8dp"
-                    android:scaleType="fitCenter"
-                    android:src="@drawable/ic_chat_send"
-                    app:tint="#6FA8FF" />
+                    <EditText
+                        android:id="@+id/terminal_input_edit"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:background="@android:color/transparent"
+                        android:gravity="center_vertical|start"
+                        android:hint="@string/terminal_input_hint"
+                        android:imeOptions="flagNoExtractUi"
+                        android:importantForAutofill="no"
+                        android:inputType="textMultiLine|textNoSuggestions"
+                        android:maxLines="5"
+                        android:minHeight="44dp"
+                        android:paddingStart="16dp"
+                        android:paddingTop="10dp"
+                        android:paddingEnd="4dp"
+                        android:paddingBottom="10dp"
+                        android:scrollbars="vertical"
+                        android:textColor="#FFFFFF"
+                        android:textColorHint="#6A6A6A"
+                        android:textSize="14sp" />
+
+                    <!-- Icon máy bay giấy gốc chỉ sang phải; xoay -90 độ để mũi nhọn hướng lên. -->
+                    <ImageButton
+                        android:id="@+id/terminal_input_send"
+                        android:layout_width="36dp"
+                        android:layout_height="36dp"
+                        android:layout_gravity="bottom"
+                        android:layout_margin="4dp"
+                        android:background="@drawable/terminal_send_bg"
+                        android:contentDescription="@string/terminal_send"
+                        android:padding="6dp"
+                        android:rotation="-90"
+                        android:scaleType="fitCenter"
+                        android:src="@drawable/ic_chat_send"
+                        app:tint="#6FA8FF" />
+                </LinearLayout>
             </LinearLayout>
         </com.tool.tree.TerminalSwipePager>
     </LinearLayout>
