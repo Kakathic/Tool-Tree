@@ -1753,10 +1753,10 @@ script = 'rm -f "$HOME/.cache/$CHAT_ID.sql"'
 <ul>
 <li>Every conversation is stored on the device (up to <strong>50</strong> per <code>[[chat]]</code> item, oldest dropped first). A chat item is identified by its page + <code>title</code>, so renaming <code>title</code> starts an empty history.</li>
 <li>Opening the page reopens the most recent conversation. The greeting bubble is not stored.</li>
-<li>A running script is <strong>not stopped</strong> when you leave the chat page (back button, swipe back) or the screen is rotated. It keeps running in the background while the app process is alive; opening the same chat again reattaches to it, shows the live output and the Stop button, and the finished reply is saved as usual. The script is only stopped by the <strong>Stop</strong> button, by clearing the chat or by switching/creating another session. If Android kills the app process, the running script ends and only the output received so far is kept.</li>
+<li>A running script is <strong>not stopped</strong> when you leave the chat page (back button, swipe back) or the screen is rotated. It keeps running in the background while the app process is alive; opening the same chat again reattaches to it, shows the live output and the Stop button, and the finished reply is saved as usual. The script is only stopped by the <strong>Stop</strong> button, by clearing the chat or by deleting that conversation. If Android kills the app process, the running script ends and only the output received so far is kept.</li>
 <li>The toolbar <strong>sessions</strong> button (or a swipe from the right edge) opens a drawer listing the conversations, named after the first user message. Tap one to switch, <em>New session</em> to start another (does nothing while the current one is still empty), and the delete button (asks for confirmation) to remove one.</li>
 <li><code>$CHAT_ID</code> is unique per conversation and stays the same for its whole life, so a script can keep separate memory/context per conversation, e.g. <code>--memory-file "$HOME/.cache/$CHAT_ID.sql"</code>. Deleting a conversation does not delete files your script created.</li>
-<li>Switching conversation while a script is running stops that script.</li>
+<li>Each conversation runs independently: creating or switching to another conversation does <strong>not</strong> stop a running script. It keeps running in the background and its reply is saved when it finishes. A conversation whose script is still running is marked with <code>●</code> in the sessions list. The Send/Stop button always refers to the open conversation only, so you can send in a new conversation while an older one is still running. Several conversations can run at the same time - keep their files apart with <code>$CHAT_ID</code>.</li>
 </ul>
 <h3>14.5. Example</h3>
 <pre><code>[[chat]]
@@ -2359,9 +2359,9 @@ script = "sh $state"
 <h2>27. Changelog - recently added fields</h2>
 <p>Only the 3 most recent TOML changes are kept here, for quick reference when upgrading an existing config.</p>
 <ul>
+<li>2026-11-29 - <code>[[chat]]</code>: creating or switching to another conversation no longer stops a running script; it keeps running in the background and the sessions list marks it with <code>●</code>. Stopping now only happens via Stop, clearing the chat, or deleting that conversation (section 14.4).</li>
 <li>2026-11-18 - <code>[[group]]</code> with <code>card = true</code>: a last row with fewer cards than columns is no longer stretched to the full width; the leftover card keeps one column width (section 4.5).</li>
 <li>2026-11-18 - New <code>title-below</code> (alias <code>title-bottom</code>) on <code>[[group]]</code> and clickable nodes: in card / grid mode <code>title-below = true</code> moves the title under the icon instead of beside it; a group value is inherited by its entries (sections 3.2, 4.1, 4.5).</li>
-<li>2026-11-18 - New text row field <code>copy-row</code> (alias <code>row-copy</code>): long-press the row to copy only that row's text, with a "Copy successful" toast; <code>copy</code> keeps its old whole-block text selection (section 11).</li>
 </ul>
 </section>
 </main>

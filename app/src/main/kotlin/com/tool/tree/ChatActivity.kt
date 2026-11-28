@@ -81,6 +81,8 @@ import com.tool.tree.ui.PopupRowTypeIcon
 import com.tool.tree.ui.SpinnerPopupHelper
 import com.tool.tree.ui.SyntaxHighlighterFactory
 
+private fun runKeyOf(pageKey: String, sessionId: String): String = pageKey + "\u0001" + sessionId
+
 class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
     companion object {
         private const val EXTRA_CHAT = "chat"
@@ -93,9 +95,14 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
         private const val CLOSE_SESSIONS_SWIPE_DP = 48
 
         private val ioExecutor: ExecutorService = Executors.newSingleThreadExecutor()
-        private val activeRuns = HashMap<String, ActiveRun>()
+        // Mỗi phiên (conversation) có thể có một lượt chạy riêng, key = trang chat + id phiên.
+        private val activeRuns = java.util.concurrent.ConcurrentHashMap<String, ActiveRun>()
+        // Phiên đang xem gần nhất của từng trang chat, để mở lại đúng phiên đó.
+        private val lastViewed = java.util.concurrent.ConcurrentHashMap<String, String>()
+        private val deletedIds: MutableSet<String> = java.util.Collections.synchronizedSet(HashSet<String>())
 
         private fun persistTo(store: ChatSessionStore, target: ChatSession) {
+            if (target.id in deletedIds) return
             val snapshot = target.messages
                 .filter { !it.transient && (it.fromUser || it.text.isNotEmpty()) }
                 .map { ChatSessionStore.Stored(it.fromUser, it.text.toString(), ChatSpanCodec.encode(it.text), it.durationMs) }
@@ -141,7 +148,6 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
     private var swipePreview: SwipeBackPreviewCache.Preview? = null
     private lateinit var sessionDrawer: ChatSessionDrawer
     private val shellStarter: ExecutorService = Executors.newSingleThreadExecutor()
-    private val deletedIds = HashSet<String>()
 
     @Suppress("DEPRECATION")
     private fun readNode(): ChatNode? = intent?.extras?.getSerializable(EXTRA_CHAT) as? ChatNode
@@ -184,13 +190,21 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
             if (bottom - top < oldBottom - oldTop) scrollToEnd()
         }
         store = ChatSessionStore(this, pageKey(), node.title.ifEmpty { getString(R.string.chat_default_title) })
-        val attached = activeRuns[pageKey()]
-        val latest = if (attached == null) store.list().firstOrNull() else null
-        session = attached?.session ?: (if (latest != null) openStored(latest.id) else newEmptySession())
-        if (attached != null) {
-            activeRun = attached
+        val pk = pageKey()
+        val lastId = lastViewed[pk]
+        val attached = (if (lastId != null) activeRuns[runKeyOf(pk, lastId)] else activeRuns.values.firstOrNull { it.pageKey == pk })
+        session = if (attached != null) {
+            attached.session
+        } else {
+            val stored = store.list()
+            val pick = stored.firstOrNull { it.id == lastId } ?: stored.firstOrNull()
+            if (pick != null) liveOrStored(pick.id) else newEmptySession()
+        }
+        lastViewed[pk] = session.id
+        activeRuns[runKeyOf(pk, session.id)]?.let { run ->
+            activeRun = run
             running = true
-            bindRunUi(attached)
+            bindRunUi(run)
         }
         adapter.bind(session.messages)
         scrollToEnd()
@@ -449,6 +463,9 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
         return s
     }
 
+    /** Phiên đang chạy nền thì dùng bản trong bộ nhớ (đang cập nhật trực tiếp), ngược lại đọc từ máy. */
+    private fun liveOrStored(id: String): ChatSession = activeRuns[runKeyOf(pageKey(), id)]?.session ?: openStored(id)
+
     private fun saveSession(target: ChatSession) {
         if (target.id in deletedIds) return
         persistTo(store, target)
@@ -475,7 +492,7 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
         sessionDrawer = ChatSessionDrawer(
             findViewById(R.id.chat_session_list),
             newButton,
-            onSelect = { info -> if (info.id != session.id) switchTo(openStored(info.id)) else drawer.closeDrawer(GravityCompat.END) },
+            onSelect = { info -> if (info.id != session.id) switchTo(liveOrStored(info.id)) else drawer.closeDrawer(GravityCompat.END) },
             onDelete = { info -> confirmDelete(info) },
             onNew = { startNewSession() }
         )
@@ -495,7 +512,9 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
     private fun refreshSessionList() {
         val infos = store.list().toMutableList()
         if (infos.none { it.id == session.id }) infos.add(0, ChatSessionStore.Info(session.id, store.emptyName, 0))
-        sessionDrawer.refresh(infos, session.id)
+        val pk = pageKey()
+        val runningIds = activeRuns.values.filter { it.pageKey == pk && it.reply.running }.map { it.session.id }.toSet()
+        sessionDrawer.refresh(infos, session.id, runningIds)
     }
 
     private fun prepareSessionList() {
@@ -512,10 +531,28 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
         }
     }
 
+    /** Rời khỏi phiên hiện tại mà KHÔNG dừng script: nó tiếp tục chạy nền và tự lưu kết quả khi xong. */
+    private fun detachRun() {
+        activeRun?.let {
+            it.onChanged = null
+            it.onFinished = null
+        }
+        activeRun = null
+        running = false
+    }
+
     private fun switchTo(target: ChatSession) {
-        if (running) stopRunning()
-        session = target
-        adapter.bind(target.messages)
+        detachRun()
+        val live = activeRuns[runKeyOf(pageKey(), target.id)]
+        session = live?.session ?: target
+        lastViewed[pageKey()] = session.id
+        if (live != null) {
+            activeRun = live
+            running = true
+            bindRunUi(live)
+        }
+        updateSendButton()
+        adapter.bind(session.messages)
         scrollToEnd()
         drawer.closeDrawer(GravityCompat.END)
     }
@@ -532,12 +569,14 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
     private fun confirmDelete(info: ChatSessionStore.Info) {
         DialogHelper.confirm(this, info.name, getString(R.string.chat_delete_session_confirm), Runnable {
             deletedIds.add(info.id)
+            // Xóa phiên đang chạy (kể cả chạy nền) thì dừng script của nó
+            activeRuns[runKeyOf(pageKey(), info.id)]?.let { stopRun(it) }
             ioExecutor.execute {
                 store.delete(info.id)
                 uiHandler.post {
                     if (info.id == session.id) {
                         val next = store.list().firstOrNull()
-                        switchTo(if (next != null) openStored(next.id) else newEmptySession())
+                        switchTo(if (next != null) liveOrStored(next.id) else newEmptySession())
                         drawer.openDrawer(GravityCompat.END)
                     }
                     refreshSessionList()
@@ -741,10 +780,9 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
         reply.startMs = SystemClock.elapsedRealtime()
         reply.durationMs = -1L
         updateSendButton()
-        AnsiColorParser.reset()
         val run = ActiveRun(pageKey(), owner, reply, store)
         run.onDone = onDone
-        activeRuns[run.pageKey] = run
+        activeRuns[run.key] = run
         activeRun = run
         val handler = ChatShellHandler(
             applicationContext,
@@ -752,12 +790,16 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
             { run.onChanged?.invoke() },
             { run.stopRunnable = it },
             {
-                if (activeRuns[run.pageKey] === run) activeRuns.remove(run.pageKey)
+                if (activeRuns[run.key] === run) activeRuns.remove(run.key)
                 reply.running = false
                 reply.durationMs = if (reply.startMs > 0) SystemClock.elapsedRealtime() - reply.startMs else -1L
                 run.onDone?.invoke()
                 val ui = run.onFinished
                 if (ui != null) ui() else persistTo(run.store, run.session)
+                // Ngăn kéo phiên đang mở: cập nhật dấu "đang chạy" khi một phiên chạy nền kết thúc
+                uiHandler.post {
+                    if (!isFinishing && !isDestroyed && ::drawer.isInitialized && drawer.isDrawerOpen(GravityCompat.END)) refreshSessionList()
+                }
             },
             quietEmpty
         )
@@ -779,10 +821,13 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
     }
 
     private fun stopRunning() {
-        val run = activeRun ?: return
+        activeRun?.let { stopRun(it) }
+    }
+
+    private fun stopRun(run: ActiveRun) {
         run.stopRunnable?.run()
         val handler = run.handler ?: return
-        uiHandler.postDelayed({ if (running && activeRun === run) handler.finishNow(-1) }, 1500)
+        uiHandler.postDelayed({ if (activeRuns[run.key] === run) handler.finishNow(-1) }, 1500)
     }
 
     private fun scheduleRefresh(message: ChatMessage) {
@@ -965,6 +1010,7 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
     }
 
     private class ActiveRun(val pageKey: String, val session: ChatSession, val reply: ChatMessage, val store: ChatSessionStore) {
+        val key: String = runKeyOf(pageKey, session.id)
         @Volatile var stopRunnable: Runnable? = null
         var handler: ChatShellHandler? = null
         var onChanged: (() -> Unit)? = null
@@ -996,6 +1042,7 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
         private var pendingOverwrite = false
         private var prevEndedWithCr = false
         private var finished = false
+        private val ansiState = AnsiColorParser.State()
 
         override fun onStart(forceStop: Runnable?) {
             onForceStop(forceStop)
@@ -1062,7 +1109,7 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
                     return
                 }
             }
-            var parsed: CharSequence = ChatAnsi.stripDefaultColor(AnsiColorParser.parse(raw))
+            var parsed: CharSequence = ChatAnsi.stripDefaultColor(AnsiColorParser.parseWithState(raw, ansiState))
             if (forcedColor != null && !raw.contains("\u001B[")) {
                 parsed = SpannableStringBuilder(parsed).apply {
                     setSpan(ForegroundColorSpan(forcedColor), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)

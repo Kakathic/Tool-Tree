@@ -28,7 +28,7 @@ class ChatSessionDrawer(
         return if (tv.resourceId != 0) ContextCompat.getColor(list.context, tv.resourceId) else tv.data
     }
 
-    fun refresh(entries: List<ChatSessionStore.Info>, currentId: String) {
+    fun refresh(entries: List<ChatSessionStore.Info>, currentId: String, runningIds: Set<String> = emptySet()) {
         val primary = themeColor(android.R.attr.textColorPrimary, Color.WHITE)
         val secondary = themeColor(android.R.attr.textColorSecondary, Color.GRAY)
         val accent = themeColor(androidx.appcompat.R.attr.colorAccent, primary)
@@ -47,7 +47,7 @@ class ChatSessionDrawer(
                 layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             }
             labels.addView(TextView(list.context).apply {
-                text = entry.name
+                text = if (entry.id in runningIds) "● " + entry.name else entry.name
                 textSize = 15f
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END

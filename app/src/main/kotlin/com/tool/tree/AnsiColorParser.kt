@@ -58,6 +58,7 @@ object AnsiColorParser {
         Color.WHITE
     )
 
+    @Synchronized
     fun parse(text: String?): CharSequence {
         if (text == null) return ""
 
@@ -381,8 +382,61 @@ object AnsiColorParser {
         isDim = false
     }
 
+    @Synchronized
     fun reset() {
         resetToDefault()
+    }
+
+    /** Trạng thái màu/kiểu riêng của một luồng log (mỗi phiên chat chạy nền giữ một bản). */
+    class State {
+        var fg = DEFAULT_FOREGROUND
+        var bg = DEFAULT_BACKGROUND
+        var bold = false
+        var italic = false
+        var underline = false
+        var strikethrough = false
+        var reverse = false
+        var dim = false
+    }
+
+    private fun loadFrom(s: State) {
+        currentFgColor = s.fg
+        currentBgColor = s.bg
+        isBold = s.bold
+        isItalic = s.italic
+        isUnderline = s.underline
+        isStrikethrough = s.strikethrough
+        isReverse = s.reverse
+        isDim = s.dim
+    }
+
+    private fun saveTo(s: State) {
+        s.fg = currentFgColor
+        s.bg = currentBgColor
+        s.bold = isBold
+        s.italic = isItalic
+        s.underline = isUnderline
+        s.strikethrough = isStrikethrough
+        s.reverse = isReverse
+        s.dim = isDim
+    }
+
+    /**
+     * Giống parse() nhưng dùng trạng thái riêng [state] thay vì trạng thái chung,
+     * nên nhiều luồng log chạy song song không làm lẫn màu của nhau.
+     * Trạng thái chung được trả về nguyên như trước khi gọi.
+     */
+    @Synchronized
+    fun parseWithState(text: String?, state: State): CharSequence {
+        val previous = State()
+        saveTo(previous)
+        loadFrom(state)
+        try {
+            return parse(text)
+        } finally {
+            saveTo(state)
+            loadFrom(previous)
+        }
     }
 
     fun stripToPlainText(text: String?): String {
