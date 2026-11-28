@@ -283,8 +283,6 @@ warn = "Note: MiuiSystemUI.apk (global),\n@warning_notes_text"
 summary = "Xiaomi"
 script = """
 slog ime_app "$ime_app"
-slog ime_color "$ime_color"
-slog ime_color_dark "$ime_color_dark"
 slog ime_dimen "$ime_dimen"
 slog fix_key_patch_os "$FILE"
 $PAGE_CONFIG_DIR/patch-rom fixkey "$FILE"
@@ -315,26 +313,11 @@ desc = "@string_text_2: product"
 type = "switch"
 
 [[action.params]]
-name = "ime_color"
-desc = "@desc_color_light"
-placeholder = "#f0f3f8"
-type = "color"
-value-sh = "glog ime_color"
-required = true
-
-[[action.params]]
-name = "ime_color_dark"
-desc = "@desc_color_dark"
-placeholder = "#1e1f21"
-type = "color"
-value-sh = "glog ime_color_dark"
-required = true
-
-[[action.params]]
 name = "ime_dimen"
 desc = "@desc_dimen"
 type = "text"
 value-sh = "glog ime_dimen"
+max-lines = 4
 
 [[action]]
 title = "@title_many_patch"

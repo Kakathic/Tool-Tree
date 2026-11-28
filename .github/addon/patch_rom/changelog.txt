@@ -1,3 +1,2 @@
 Update log:
-- Add a feature to report errors when testing the app
-- Separate label information features
+- The advanced keyboard can now auto select the background color.
