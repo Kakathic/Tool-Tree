@@ -86,12 +86,10 @@
                     android:layout_width="40dp"
                     android:layout_height="40dp"
                     android:layout_gravity="bottom"
-                    android:layout_marginEnd="8dp"
-                    android:layout_marginBottom="4dp"
+                    android:layout_marginEnd="4dp"
                     android:background="@drawable/terminal_send_bg"
                     android:contentDescription="@string/terminal_send"
                     android:padding="8dp"
-                    android:rotation="-90"
                     android:scaleType="fitCenter"
                     android:src="@drawable/ic_chat_send"
                     app:tint="#6FA8FF" />
