@@ -82,6 +82,7 @@
 
         <TextView
             android:id="@+id/terminal_more_urls"
+            style="@style/textTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="?attr/selectableItemBackground"
@@ -105,6 +106,7 @@
 
         <TextView
             android:id="@+id/terminal_more_share"
+            style="@style/textTitle"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="?attr/selectableItemBackground"

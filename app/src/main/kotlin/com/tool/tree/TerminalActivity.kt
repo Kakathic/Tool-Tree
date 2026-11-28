@@ -143,6 +143,7 @@ class TerminalActivity : AppCompatActivity(), TerminalViewClient, TerminalSessio
         inputBar = TerminalInputBar(
             toolbarPager,
             findViewById(R.id.terminal_input_edit),
+            findViewById(R.id.terminal_input_send),
             terminalView
         )
         toolbarPager.setPage(TerminalSwipePager.PAGE_KEYS, false)

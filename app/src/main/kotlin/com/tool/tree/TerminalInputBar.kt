@@ -2,22 +2,25 @@ package com.tool.tree
 
 import android.content.Context
 import android.view.KeyEvent
-import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.view.View
 import android.widget.EditText
 import com.termux.view.TerminalView
 
 class TerminalInputBar(
     pager: TerminalSwipePager,
     private val edit: EditText,
+    sendButton: View,
     private val terminalView: TerminalView
 ) {
     init {
-        edit.setOnEditorActionListener { _, actionId, event ->
-            val isSend = actionId == EditorInfo.IME_ACTION_SEND ||
-                (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
-            if (isSend) {
-                send()
+        // Ô nhập nhiều dòng: Enter của bàn phím ảo xuống dòng, gửi bằng nút Gửi.
+        // Bàn phím cứng: Enter gửi, Shift+Enter xuống dòng.
+        sendButton.setOnClickListener { send() }
+        edit.setOnKeyListener { _, keyCode, event ->
+            val hardware = event.device?.isVirtual == false
+            if (keyCode == KeyEvent.KEYCODE_ENTER && hardware && !event.isShiftPressed) {
+                if (event.action == KeyEvent.ACTION_DOWN) send()
                 true
             } else {
                 false
