@@ -1267,7 +1267,9 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
             val progress: ProgressBar,
             val dots: TypingDotsView,
             val logBox: View,
-            val logHeader: TextView,
+            val logHeader: View,
+            val logLabel: TextView,
+            val logChevron: ImageView,
             val logText: TextView
         ) : RecyclerView.ViewHolder(view)
 
@@ -1486,9 +1488,18 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
             val open = m.logOpen ?: (m.failed || visible.isEmpty())
             val color = if (m.failed) Color.RED else holder.title.currentTextColor
             holder.logBox.visibility = View.VISIBLE
-            holder.logHeader.text = (if (open) "\u25BE " else "\u25B8 ") + ctx.getString(R.string.chat_log_title) +
-                " \u00B7 " + ctx.getString(R.string.chat_log_lines, lines)
-            holder.logHeader.setTextColor(color)
+            holder.logLabel.text = ctx.getString(R.string.chat_log_title) + " \u00B7 " + ctx.getString(R.string.chat_log_lines, lines)
+            holder.logLabel.setTextColor(color)
+            holder.logChevron.imageTintList = ColorStateList.valueOf(color)
+            // mũi tên xuống = đang mở, sang phải = đang thu gọn; cùng một dòng được bind lại thì xoay mượt
+            val angle = if (open) 0f else -90f
+            if (holder.logChevron.tag === m) {
+                holder.logChevron.animate().rotation(angle).setDuration(150).start()
+            } else {
+                holder.logChevron.animate().cancel()
+                holder.logChevron.rotation = angle
+                holder.logChevron.tag = m
+            }
             holder.logHeader.setOnClickListener {
                 m.logOpen = !open
                 changed(m)
@@ -1515,7 +1526,9 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
             val progress = view.findViewById<ProgressBar>(R.id.chat_progress)
             val dots = view.findViewById<TypingDotsView>(R.id.chat_dots)
             val logBox = view.findViewById<View>(R.id.chat_log_box)
-            val logHeader = view.findViewById<TextView>(R.id.chat_log_header)
+            val logHeader = view.findViewById<View>(R.id.chat_log_header)
+            val logLabel = view.findViewById<TextView>(R.id.chat_log_label)
+            val logChevron = view.findViewById<ImageView>(R.id.chat_log_chevron)
             val logText = view.findViewById<TextView>(R.id.chat_log_text)
             dots.setDotColor(tv.currentTextColor)
             dots.minimumHeight = tv.lineHeight + tv.paddingTop + tv.paddingBottom
@@ -1531,6 +1544,11 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
             bubble.overlayColor = if (fromUser) tint else 0
             tv.maxWidth = parent.resources.displayMetrics.widthPixels - (24 * density).toInt()
             logText.maxWidth = tv.maxWidth
+            val pill = GradientDrawable().apply {
+                cornerRadius = 16 * density
+                setColor(0x22808080)
+            }
+            logHeader.background = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(0x33808080), pill, null)
             logText.setTextIsSelectable(true)
             tv.setTextIsSelectable(true)
             tv.movementMethod = ChatMarkdown.SelectableLinkMovement
@@ -1543,7 +1561,7 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
                     marginEnd = (8 * density).toInt()
                 }
             }
-            return VH(view, bubble, title, tv, blocks, progress, dots, logBox, logHeader, logText)
+            return VH(view, bubble, title, tv, blocks, progress, dots, logBox, logHeader, logLabel, logChevron, logText)
         }
 
         override fun onBindViewHolder(holder: VH, position: Int) {
