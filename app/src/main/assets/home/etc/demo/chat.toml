@@ -71,3 +71,22 @@ silent = true
 [[chat.menu]]
 title = "@ch_024"
 type = "close"
+
+[[group]]
+title = "#4 fold-stderr"
+[[chat]]
+title = "Fold stderr"
+desc = "stderr -> log block, folds when stdout arrives; stays open on failure"
+chat-title = "Bot"
+user-title = "You"
+markdown = true
+fold-stderr = true
+greeting = "Type: ok | warn | fail | nothing"
+script = '''
+case "$MSG" in
+  ok)   echo "step 1..." >&2; sleep 1; echo "step 2..." >&2; sleep 1; echo "**Done**" ;;
+  warn) echo "warning: something odd" >&2; echo "Result printed anyway" ;;
+  fail) echo "boom: cannot continue" >&2; echo "partial output"; exit 3 ;;
+  *)    echo "no stdout here -> log stays open" >&2 ;;
+esac
+'''

@@ -210,6 +210,8 @@ Jika setuju, tekan tombol konfirmasi untuk melanjutkan."</string>
     <string name="chat_params_title">Pengaturan</string>
     <string name="chat_sessions_title">Sesi obrolan</string>
     <string name="chat_delete_session_confirm">Hapus sesi ini?</string>
+    <string name="chat_log_title">Log</string>
+    <string name="chat_log_lines">%d baris</string>
     <string name="about_check">Periksa</string>
     <string name="about_theme_system">Sistem</string>
     <string name="about_theme_dark">Gelap</string>

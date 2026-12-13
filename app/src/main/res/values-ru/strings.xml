@@ -209,6 +209,8 @@
     <string name="chat_params_title">Настройки</string>
     <string name="chat_sessions_title">Сеансы чата</string>
     <string name="chat_delete_session_confirm">Удалить этот сеанс?</string>
+    <string name="chat_log_title">Журнал</string>
+    <string name="chat_log_lines">Строк: %d</string>
     <string name="about_check">Проверить</string>
     <string name="about_theme_system">Система</string>
     <string name="about_theme_dark">Тёмная</string>

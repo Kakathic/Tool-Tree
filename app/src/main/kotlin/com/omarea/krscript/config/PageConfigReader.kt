@@ -1233,6 +1233,7 @@ class PageConfigReader {
         tomlGet(table, "placeholder", "hint")?.let { chat.placeholder = StringResRef.resolve(context, it) }
         tomlGet(table, "max-lines")?.let { chat.maxLines = parseIntOr(it, chat.maxLines).coerceAtLeast(1) }
         tomlGet(table, "markdown", "md")?.let { chat.markdown = tomlTruthy(it) }
+        tomlGet(table, "fold-stderr", "fold-error")?.let { chat.foldStderr = tomlTruthy(it) }
 
         for (menuTable in tomlEntries(table, "menu")) {
             val option = pageMenuOptionToml(menuTable) ?: continue

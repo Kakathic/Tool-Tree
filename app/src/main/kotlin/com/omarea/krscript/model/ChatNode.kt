@@ -9,6 +9,7 @@ class ChatNode(currentConfigXml: String) : RunnableNode(currentConfigXml) {
     var placeholder: String = ""
     var maxLines: Int = 6
     var markdown: Boolean = false
+    var foldStderr: Boolean = false
     var menuOptions: ArrayList<PageMenuOption> = ArrayList()
     var paramsNode: ActionNode? = null
 }

@@ -218,6 +218,8 @@
     <string name="chat_params_title">设置</string>
     <string name="chat_sessions_title">聊天会话</string>
     <string name="chat_delete_session_confirm">删除此会话？</string>
+    <string name="chat_log_title">日志</string>
+    <string name="chat_log_lines">%d 行</string>
     <string name="kr_favorite_add_title">添加到</string>
     <string formatted="false" name="kr_favorite_add_desc">您想把“%s”添加到哪里？</string>
     <string name="kr_favorite_to_home">主屏幕</string>

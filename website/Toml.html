@@ -1354,6 +1354,7 @@ text = "Temp: 41 C"
 <tr><td class="field-name">text</td><td>-</td><td class="field-type">String</td><td>""</td><td>Text content</td></tr>
 <tr><td class="field-name">sh</td><td>text-sh</td><td class="field-type">String</td><td>""</td><td><span class="badge shell">shell</span> Script that produces text dynamically</td></tr>
 <tr><td class="field-name">markdown</td><td>md</td><td class="field-type">Bool</td><td>false</td><td>true: interpret <code>text</code> (or the <code>sh</code> result) as inline Markdown - bold/italic/strikethrough/color/link/code - before displaying, see <a href="#text-rows">section 11.4</a> for the full syntax</td></tr>
+<tr><td class="field-name">fold-stderr</td><td>fold-error</td><td class="field-type">Bool</td><td>false</td><td>Keep stderr <strong>out of the reply text</strong>. With <code>true</code>, stdout is the reply and stderr goes into a separate, grey <strong>log block</strong> at the top of the same bubble (header <code>&#9656; Log &middot; N lines</code>, tap to open/close). While the script runs and has printed nothing on stdout, the log stays open and scrolls. As soon as stdout has output the log <strong>collapses</strong> to its header line. It stays <strong>open and turns red</strong> when the run failed: the script exited with a non-zero code, or it finished with no stdout at all. Tapping the header overrides the automatic state. <code>\r</code> overwrite lines (spinners) work in both streams. The log is saved with the conversation. Default <code>false</code>: stderr is mixed into the reply in red, as before. Meant for tools that print progress on stderr and the answer on stdout (AI agents)</td></tr>
 <tr><td class="field-name">autolink</td><td>auto-link</td><td class="field-type">Bool</td><td>true</td><td>Auto-detect bare links (<code>http://</code>, <code>https://</code>, <code>www.</code>) in <code>text</code> (or the <code>sh</code> result) and make them clickable (underlined, opens in the browser; <code>www.</code> gets <code>http://</code> added). Trailing punctuation such as <code>.</code> <code>,</code> <code>)</code> is not part of the link. Not applied to a row that already has its own click action (<code>link</code>, <code>activity</code>, <code>script</code>, <code>reset</code>, <code>toggle</code>), and never inside <code>`code`</code> or an existing <code>[text](url)</code>. <code>false</code> turns it off for this row</td></tr>
 <tr><td class="field-name">bold</td><td>b</td><td class="field-type">Bool</td><td>false</td><td>Bold</td></tr>
 <tr><td class="field-name">italic</td><td>i</td><td class="field-type">Bool</td><td>false</td><td>Italic</td></tr>
@@ -1785,6 +1786,13 @@ script = 'rm -f "$HOME/.cache/$CHAT_ID.sql"'
 title = "Close"
 type = "close"
 </code></pre>
+<p>Agent-style chat: progress on stderr (folded when the answer arrives), answer on stdout:</p>
+<pre><code>[[chat]]
+title = "Agent"
+chat-title = "Agent"
+markdown = true
+fold-stderr = true
+script = 'LIVE=1 python "$AGENT_DIR/Ai.py" "$MSG"'</code></pre>
 </section>
 <section id="download">
 <h2>15. [[download]] - Download a file via HTTP</h2>
@@ -2359,6 +2367,7 @@ script = "sh $state"
 <h2>27. Changelog - recently added fields</h2>
 <p>Only the 3 most recent TOML changes are kept here, for quick reference when upgrading an existing config.</p>
 <ul>
+<li>2026-12-13 - <code>[[chat]]</code>: new <code>fold-stderr</code> - stderr goes to a separate log block in the reply bubble that collapses once stdout has output, and stays open (red) when the run failed (section 14.1).</li>
 <li>2026-11-29 - <code>[[chat]]</code>: creating or switching to another conversation no longer stops a running script; it keeps running in the background and the sessions list marks it with <code>●</code>. Stopping now only happens via Stop, clearing the chat, or deleting that conversation (section 14.4).</li>
 <li>2026-11-18 - <code>[[group]]</code> with <code>card = true</code>: a last row with fewer cards than columns is no longer stretched to the full width; the leftover card keeps one column width (section 4.5).</li>
 <li>2026-11-18 - New <code>title-below</code> (alias <code>title-bottom</code>) on <code>[[group]]</code> and clickable nodes: in card / grid mode <code>title-below = true</code> moves the title under the icon instead of beside it; a group value is inherited by its entries (sections 3.2, 4.1, 4.5).</li>

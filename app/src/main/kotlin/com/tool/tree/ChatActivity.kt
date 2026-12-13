@@ -104,8 +104,13 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
         private fun persistTo(store: ChatSessionStore, target: ChatSession) {
             if (target.id in deletedIds) return
             val snapshot = target.messages
-                .filter { !it.transient && (it.fromUser || it.text.isNotEmpty()) }
-                .map { ChatSessionStore.Stored(it.fromUser, it.text.toString(), ChatSpanCodec.encode(it.text), it.durationMs) }
+                .filter { !it.transient && (it.fromUser || it.text.isNotEmpty() || it.log.isNotEmpty()) }
+                .map {
+                    ChatSessionStore.Stored(
+                        it.fromUser, it.text.toString(), ChatSpanCodec.encode(it.text), it.durationMs,
+                        it.log.toString(), ChatSpanCodec.encode(it.log), it.failed
+                    )
+                }
             try {
                 ioExecutor.execute { store.save(target.id, snapshot) }
             } catch (_: Exception) {
@@ -456,6 +461,11 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
                 ChatMessage(m.fromUser, m.text).apply {
                     ChatSpanCodec.apply(text, m.spans)
                     durationMs = m.durationMs
+                    if (m.log.isNotEmpty()) {
+                        log.append(m.log)
+                        ChatSpanCodec.apply(log, m.logSpans)
+                    }
+                    failed = m.failed
                     title = (if (m.fromUser) node.userTitle else node.chatTitle).ifEmpty { null }
                 }
             )
@@ -801,7 +811,8 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
                     if (!isFinishing && !isDestroyed && ::drawer.isInitialized && drawer.isDrawerOpen(GravityCompat.END)) refreshSessionList()
                 }
             },
-            quietEmpty
+            quietEmpty,
+            node.foldStderr
         )
         run.handler = handler
         bindRunUi(run)
@@ -1020,6 +1031,10 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
 
     private class ChatMessage(val fromUser: Boolean, initial: CharSequence) {
         val text = SpannableStringBuilder(initial)
+        // Đầu ra lỗi (stderr) khi chat bật fold-stderr: nằm riêng, tự thu gọn khi đã có đầu ra chính
+        val log = SpannableStringBuilder()
+        var failed = false
+        var logOpen: Boolean? = null
         var title: CharSequence? = null
         var transient = false
         var running = false
@@ -1029,85 +1044,28 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
         var durationMs = -1L
     }
 
-    private class ChatShellHandler(
-        context: Context,
-        private val message: ChatMessage,
-        private val onChanged: () -> Unit,
-        private val onForceStop: (Runnable?) -> Unit,
-        private val onFinished: () -> Unit,
-        private val quietEmpty: Boolean = false
-    ) : SilentShellOutputHandler(context) {
+    /**
+     * Một luồng đầu ra (stdout hoặc stderr) ghi vào một bộ đệm. Giữ riêng trạng thái dòng
+     * (\r ghi đè dòng, mã xóa dòng, màu ANSI) để hai luồng không làm hỏng nhau khi tách riêng.
+     */
+    private class StreamBuffer(val buf: SpannableStringBuilder) {
         private val eraseAtStart = Regex("^\u001B\\[([0-2]?)K")
         private var lineStart = 0
         private var pendingOverwrite = false
         private var prevEndedWithCr = false
-        private var finished = false
         private val ansiState = AnsiColorParser.State()
 
-        override fun onStart(forceStop: Runnable?) {
-            onForceStop(forceStop)
-        }
-
-        override fun onReader(msg: Any?) = dispatch(msg, null)
-        override fun onError(msg: Any?) = dispatch(msg, Color.RED)
-        override fun onWrite(msg: Any?) {}
-
-        override fun onProgress(current: Int, total: Int) {
-            message.progressCur = current
-            message.progressTotal = when {
-                current < 0 -> -1
-                current >= total -> 0
-                else -> total
-            }
-            onChanged()
-        }
-
-        override fun onExit(msg: Any?) {
-            finishNow((msg as? Int) ?: -1)
-        }
-
-        fun finishNow(code: Int) {
-            if (finished) return
-            finished = true
-            message.progressTotal = 0
-            val buf = message.text
-            if (pendingOverwrite && lineStart in 0..buf.length) {
-                buf.delete(lineStart, buf.length)
-                pendingOverwrite = false
-            }
-            while (buf.isNotEmpty() && buf.last() == '\n') buf.delete(buf.length - 1, buf.length)
-            if (quietEmpty && buf.isEmpty()) {
-                // greeting-sh: no output -> no bubble
-            } else if (code != 0) {
-                appendPlain((if (buf.isEmpty()) "" else "\n") + context.getString(R.string.kr_shell_finish_error), Color.RED)
-            } else if (buf.isEmpty()) {
-                appendPlain(context.getString(R.string.kr_shell_completed), null)
-            }
-            onFinished()
-        }
-
-        private fun appendPlain(s: String, color: Int?) {
-            val buf = message.text
-            val start = buf.length
-            buf.append(s)
-            if (color != null) buf.setSpan(ForegroundColorSpan(color), start, buf.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        }
-
-        private fun dispatch(msg: Any?, forcedColor: Int?) {
-            if (msg == null || finished) return
+        fun dispatch(msg: Any?, forcedColor: Int?) {
+            if (msg == null) return
             var raw = msg.toString()
             val erase = eraseAtStart.find(raw)
             if (erase != null) {
-                val buf = message.text
                 if ((pendingOverwrite || erase.groupValues[1] == "2") && lineStart in 0..buf.length) {
                     buf.delete(lineStart, buf.length)
                     pendingOverwrite = false
                 }
                 raw = raw.substring(erase.range.last + 1)
-                if (raw.isEmpty()) {
-                    onChanged()
-                    return
-                }
+                if (raw.isEmpty()) return
             }
             var parsed: CharSequence = ChatAnsi.stripDefaultColor(AnsiColorParser.parseWithState(raw, ansiState))
             if (forcedColor != null && !raw.contains("\u001B[")) {
@@ -1116,11 +1074,18 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
                 }
             }
             append(parsed)
-            onChanged()
+        }
+
+        /** Khi kết thúc: bỏ dòng đang chờ ghi đè (vd. dòng quay vòng) và các dòng trống cuối. */
+        fun settle() {
+            if (pendingOverwrite && lineStart in 0..buf.length) {
+                buf.delete(lineStart, buf.length)
+                pendingOverwrite = false
+            }
+            while (buf.isNotEmpty() && buf.last() == '\n') buf.delete(buf.length - 1, buf.length)
         }
 
         private fun append(text: CharSequence) {
-            val buf = message.text
             val len = text.length
             if (prevEndedWithCr && len > 0 && text[0] == '\n') pendingOverwrite = false
             var i = 0
@@ -1156,6 +1121,76 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
                 buf.delete(0, cut)
                 lineStart = (lineStart - cut).coerceAtLeast(0)
             }
+        }
+    }
+
+    private class ChatShellHandler(
+        context: Context,
+        private val message: ChatMessage,
+        private val onChanged: () -> Unit,
+        private val onForceStop: (Runnable?) -> Unit,
+        private val onFinished: () -> Unit,
+        private val quietEmpty: Boolean = false,
+        private val foldStderr: Boolean = false
+    ) : SilentShellOutputHandler(context) {
+        private var finished = false
+        private val outStream = StreamBuffer(message.text)
+        // fold-stderr: stderr vào bộ đệm riêng (message.log); không thì trộn vào bong bóng và tô đỏ như trước
+        private val errStream = if (foldStderr) StreamBuffer(message.log) else outStream
+
+        override fun onStart(forceStop: Runnable?) {
+            onForceStop(forceStop)
+        }
+
+        override fun onReader(msg: Any?) = dispatch(msg, outStream, null)
+        override fun onError(msg: Any?) = dispatch(msg, errStream, if (foldStderr) null else Color.RED)
+        override fun onWrite(msg: Any?) {}
+
+        override fun onProgress(current: Int, total: Int) {
+            message.progressCur = current
+            message.progressTotal = when {
+                current < 0 -> -1
+                current >= total -> 0
+                else -> total
+            }
+            onChanged()
+        }
+
+        override fun onExit(msg: Any?) {
+            finishNow((msg as? Int) ?: -1)
+        }
+
+        fun finishNow(code: Int) {
+            if (finished) return
+            finished = true
+            message.progressTotal = 0
+            outStream.settle()
+            if (errStream !== outStream) errStream.settle()
+            val buf = message.text
+            val hasLog = foldStderr && message.log.isNotEmpty()
+            // Không có đầu ra chính, hoặc script thoát mã khác 0 => coi là lỗi: không thu gọn phần stderr
+            if (foldStderr) message.failed = code != 0 || (hasLog && buf.isBlank())
+            if (quietEmpty && buf.isEmpty()) {
+                // greeting-sh: no output -> no bubble
+            } else if (code != 0) {
+                appendPlain((if (buf.isEmpty()) "" else "\n") + context.getString(R.string.kr_shell_finish_error), Color.RED)
+            } else if (buf.isEmpty() && !hasLog) {
+                appendPlain(context.getString(R.string.kr_shell_completed), null)
+            }
+            onFinished()
+        }
+
+        private fun appendPlain(s: String, color: Int?) {
+            val buf = message.text
+            val start = buf.length
+            buf.append(s)
+            if (color != null) buf.setSpan(ForegroundColorSpan(color), start, buf.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+
+        private fun dispatch(msg: Any?, stream: StreamBuffer, forcedColor: Int?) {
+            if (msg == null || finished) return
+            stream.dispatch(msg, forcedColor)
+            onChanged()
         }
     }
 
@@ -1230,7 +1265,10 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
             val text: TextView,
             val blocks: LinearLayout,
             val progress: ProgressBar,
-            val dots: TypingDotsView
+            val dots: TypingDotsView,
+            val logBox: View,
+            val logHeader: TextView,
+            val logText: TextView
         ) : RecyclerView.ViewHolder(view)
 
         private fun dp(view: View, value: Float) = (value * view.resources.displayMetrics.density).toInt()
@@ -1432,6 +1470,38 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
             return if (start == 0 && end == text.length) text else text.subSequence(start, end)
         }
 
+        /**
+         * Khối đầu ra lỗi (fold-stderr). Mở khi đang chạy mà chưa có đầu ra chính, hoặc khi lỗi
+         * (không có đầu ra chính / thoát mã khác 0); thu gọn khi đã có đầu ra chính. Bấm tiêu đề để đổi tay.
+         */
+        private fun bindLog(holder: VH, m: ChatMessage, visible: CharSequence, hasLog: Boolean) {
+            if (!hasLog) {
+                holder.logBox.visibility = View.GONE
+                return
+            }
+            val ctx = holder.logBox.context
+            val shown = visibleText(m.log)
+            var lines = 1
+            for (ch in shown) if (ch == '\n') lines++
+            val open = m.logOpen ?: (m.failed || visible.isEmpty())
+            val color = if (m.failed) Color.RED else holder.title.currentTextColor
+            holder.logBox.visibility = View.VISIBLE
+            holder.logHeader.text = (if (open) "\u25BE " else "\u25B8 ") + ctx.getString(R.string.chat_log_title) +
+                " \u00B7 " + ctx.getString(R.string.chat_log_lines, lines)
+            holder.logHeader.setTextColor(color)
+            holder.logHeader.setOnClickListener {
+                m.logOpen = !open
+                changed(m)
+            }
+            if (open) {
+                holder.logText.visibility = View.VISIBLE
+                holder.logText.setTextColor(color)
+                holder.logText.text = shown
+            } else {
+                holder.logText.visibility = View.GONE
+            }
+        }
+
         override fun getItemCount() = items.size
         override fun getItemViewType(position: Int) = if (items[position].fromUser) 1 else 0
 
@@ -1444,6 +1514,9 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
             val blocks = view.findViewById<LinearLayout>(R.id.chat_blocks)
             val progress = view.findViewById<ProgressBar>(R.id.chat_progress)
             val dots = view.findViewById<TypingDotsView>(R.id.chat_dots)
+            val logBox = view.findViewById<View>(R.id.chat_log_box)
+            val logHeader = view.findViewById<TextView>(R.id.chat_log_header)
+            val logText = view.findViewById<TextView>(R.id.chat_log_text)
             dots.setDotColor(tv.currentTextColor)
             dots.minimumHeight = tv.lineHeight + tv.paddingTop + tv.paddingBottom
             val density = parent.resources.displayMetrics.density
@@ -1457,6 +1530,8 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
             bubble.engine.cornerRadius = 18 * density
             bubble.overlayColor = if (fromUser) tint else 0
             tv.maxWidth = parent.resources.displayMetrics.widthPixels - (24 * density).toInt()
+            logText.maxWidth = tv.maxWidth
+            logText.setTextIsSelectable(true)
             tv.setTextIsSelectable(true)
             tv.movementMethod = ChatMarkdown.SelectableLinkMovement
             tv.setLinkTextColor(activity.accentColor())
@@ -1468,7 +1543,7 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
                     marginEnd = (8 * density).toInt()
                 }
             }
-            return VH(view, bubble, title, tv, blocks, progress, dots)
+            return VH(view, bubble, title, tv, blocks, progress, dots, logBox, logHeader, logText)
         }
 
         override fun onBindViewHolder(holder: VH, position: Int) {
@@ -1478,6 +1553,8 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
             val visible = visibleText(m.text)
             val renderMd = activity.node.markdown && !m.fromUser && !m.running
             val showDots = visible.isEmpty() && m.running
+            val hasLog = activity.node.foldStderr && !m.fromUser && m.log.isNotEmpty()
+            bindLog(holder, m, visible, hasLog)
             holder.dots.visibility = if (m.running) View.VISIBLE else View.GONE
             if (showDots) {
                 holder.dots.minimumHeight = holder.text.lineHeight + holder.text.paddingTop + holder.text.paddingBottom
@@ -1494,8 +1571,9 @@ class ChatActivity : AppCompatActivity(), KrScriptActionHandler {
             } else {
                 holder.blocks.removeAllViews()
                 holder.blocks.visibility = View.GONE
-                holder.text.visibility = if (showDots) View.GONE else View.VISIBLE
-                if (!showDots) holder.text.text = ChatMarkdown.linkify(if (renderMd) ChatMarkdown.render(holder.text.context, visible) else visible)
+                val hideText = showDots || (hasLog && visible.isEmpty())
+                holder.text.visibility = if (hideText) View.GONE else View.VISIBLE
+                if (!hideText) holder.text.text = ChatMarkdown.linkify(if (renderMd) ChatMarkdown.render(holder.text.context, visible) else visible)
             }
             if (m.running && m.progressTotal != 0) {
                 holder.progress.visibility = View.VISIBLE
