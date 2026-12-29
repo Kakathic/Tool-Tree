@@ -47,7 +47,7 @@ for vv in "$extract_folder_lang"/*.apk; do
             done
 
             # Lọc package
-            calssname="$(grep "package=" "$TMP/${vv##*/}/AndroidManifest.xml" | tr ' ' '\n' | grep -m1 "package=" | cut -d'"' -f2)"
+            calssname="$(grep "targetPackage=" "$TMP/${vv##*/}/AndroidManifest.xml" | tr ' ' '\n' | grep -m1 "targetPackage=" | cut -d'"' -f2)"
             rm -fr "$TMP/${vv##*/}"
 
             file_manifest='<manifest xmlns:android="http://schemas.android.com/apk/res/android"
