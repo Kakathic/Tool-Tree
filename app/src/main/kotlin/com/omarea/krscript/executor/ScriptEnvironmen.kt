@@ -147,7 +147,7 @@ object ScriptEnvironmen {
 
     // Ghi mã lỗi của lệnh thất bại đầu tiên vào KR_ERR_FILE; nằm ở dòng 2 (vốn để trống) nên số dòng script không đổi
     private const val ERROR_TRAP = "[ -n \"\${BASH_VERSION:-}\" ] && set -E; " +
-        "trap '__kr_c=$?; [ -z \"\${KR_ERR_FILE:-}\" ] || [ -s \"$KR_ERR_FILE\" ] || echo $__kr_c 2>/dev/null >\"$KR_ERR_FILE\"' ERR"
+        "trap '__kr_c=\$?; [ -z \"\${KR_ERR_FILE:-}\" ] || [ -s \"\$KR_ERR_FILE\" ] || echo \$__kr_c 2>/dev/null >\"\$KR_ERR_FILE\"' ERR"
 
     private fun createShellCache(context: Context, script: String, trapError: Boolean = false): String {
         val md5Hash = md5(script)
