@@ -129,53 +129,39 @@ PROGRESS_MAX_CHARS = 4000  # status line length cap when output is a pipe (effec
 PROGRESS = {"enabled": False, "pending": False, "col0": True, "steps": [], "single": False}
 
 # Chat with fold-stderr = true (--fold-stderr / AI_FOLD_STDERR=1): stdout carries only the answer;
-# progress, notices and errors go to stderr, which the app shows in a collapsible block. The app
-# receives a line only when it ends with "\n" or "\r" ("\r" lets the next text replace it).
-FOLD = {"on": False, "stream": None, "open": False, "last": "", "wrote": False}
+# progress, notices and errors go to stderr, which the app shows in a collapsible block. Every log
+# line ends with "\n" (no carriage returns), so each step is written once and never rewritten.
+FOLD = {"on": False, "last": "", "wrote": False}
 
 def progress_enabled():
   return PROGRESS["enabled"] and not sys.stdout.isatty()
 
-class _FoldStderr:
-  """stderr in fold mode: commit the open status line so other messages do not overwrite it."""
+def _fold_write(text):
+  """Append one entry to the log, with a blank line between entries."""
+  sys.stderr.write(("\n" if FOLD["wrote"] else "") + text + "\n")
+  sys.stderr.flush()
+  FOLD["wrote"] = True
 
-  def __init__(self, stream):
-    self.stream = stream
-
-  def write(self, text):
-    if text and FOLD["open"]:
-      FOLD["open"] = False
-      self.stream.write("\n")
-    return self.stream.write(text)
-
-  def __getattr__(self, name):
-    return getattr(self.stream, name)
-
-def enable_fold_stderr():
-  FOLD["on"] = True
-  FOLD["stream"] = sys.stderr
-  sys.stderr = _FoldStderr(sys.stderr)
-
-def _fold_progress(text, update):
-  """One log line per step, a blank line between steps; updates of the same step replace its line."""
-  text = _fit(text, PROGRESS_MAX_CHARS)
-  if update is None:
-    update = " │ " in text
-  same = update or _step_key(FOLD["last"]) == _step_key(text)
+def _fold_progress(text):
+  """Log a step once; live details (after " │ ") and repeats of the same step are skipped."""
+  text = _fit(text.split(" │ ", 1)[0], PROGRESS_MAX_CHARS)
+  key = _step_key(text)
+  if key == FOLD["last"]:
+    return
+  FOLD["last"] = key
   if not PROGRESS["col0"]:
     sys.stdout.write("\n\n")
     sys.stdout.flush()
     PROGRESS["col0"] = True
-  stream = FOLD["stream"]
-  if FOLD["open"]:
-    gap = "" if same else "\n\n"
-  else:
-    gap = "\n" if FOLD["wrote"] else ""  # the previous line is already committed
-  FOLD["wrote"] = True
-  stream.write(gap + text + "\r")
-  stream.flush()
-  FOLD["open"] = True
-  FOLD["last"] = text
+  _fold_write(text)
+
+def _fold_say(text):
+  """Put what the model wrote before its tool calls in the log (stderr), not in the answer."""
+  text = text.replace("\r\n", "\n").replace("\r", "\n").strip()
+  if not text:
+    return
+  _fold_write(normalize_ansi(text, close=True))
+  FOLD["last"] = ""
 
 def _fit(text, limit=None):
   text = " ".join(str(text).split())
@@ -213,7 +199,7 @@ def emit_progress(text, update=None):
   if not progress_enabled() or not text:
     return
   if FOLD["on"]:
-    _fold_progress(text, update)
+    _fold_progress(text)
     return
   if not PROGRESS["pending"]:
     PROGRESS["steps"] = []  # the previous status line is gone (answer written): start fresh
@@ -243,13 +229,6 @@ def _clear_progress():
   text, so a space is written first: it replaces the status line, and the newline then ends
   the (blank) line.
   """
-  if FOLD["open"]:  # fold mode: keep the last status line in the log
-    FOLD["open"] = False
-    try:
-      FOLD["stream"].write("\n")
-      FOLD["stream"].flush()
-    except Exception:
-      pass
   if PROGRESS["pending"]:
     PROGRESS["pending"] = False
     PROGRESS["col0"] = True
@@ -1831,6 +1810,12 @@ def build_system_instruction(
   else:
     parts.append(plain_text_rule)
   parts.extend([COLOR_STUB if lazy else COLOR_GUIDE, scope_rule, environment_line()])
+  if FOLD["on"] and (lazy or LAZY["shell_light"] or LAZY["offer"] or WEB_SEARCH["enabled"]):
+    parts.append(
+      "The user sees your text while tools run. In the same response as your first tool call, "
+      "first write one short sentence saying what you are going to do. Write another only when "
+      "the plan changes."
+    )
   if LAZY["offer"]:
     parts.append(lazy_stub())
   if shell_enabled:
@@ -3313,7 +3298,7 @@ class LiveLog:
         self.last_shown = now
         spinner = ACTIVE_SPINNER["s"]
         label = self.label_short if (spinner and spinner.thread) else self.label_full
-        self._show(f"{label} │ {self.line}")
+        self._show(f"{label} │ {_fit(self.line, 60) if FOLD['on'] else self.line}")
 
 def _protected_target(arg, home, prefix):
   expanded = os.path.expandvars(os.path.expanduser(arg))
@@ -4265,14 +4250,17 @@ def run_tool_call(step, policy, ui):
       policy.command_count += 1
       command_number = policy.command_count
       live = LiveLog(
-        ui["command_running"].format(number=command_number, command=command),
+        ui["command_running"].format(number=command_number, command=_fit(command, 30) if FOLD["on"] else command),
         ui["command_running"].format(number=command_number, command=_fit(command, 30)),
       )
       if live.available():
         live.start()
         result = execute_command(command, command_timeout, live.feed)
       else:
-        print(COLORS.label(live.label_full), file=sys.stderr if FOLD["on"] else sys.stdout, flush=True)
+        if FOLD["on"]:
+          _fold_write(live.label_full)
+        else:
+          print(COLORS.label(live.label_full), flush=True)
         result = execute_command(command, command_timeout)
       result["command_number"] = command_number
   elif name == "web_search" and WEB_SEARCH["enabled"]:
@@ -4464,6 +4452,8 @@ def chat_turn(
     animating = bool(spinner and spinner.thread)
     shell_now, files_now = lazy_plan(policy)
     stream_now = stream_out is not None and (round_index == 0 or STREAM_OPTS["after_tools"])
+    if FOLD["on"] and not LAZY["none"]:
+      stream_now = False  # streamed text cannot be moved to the log once a tool call follows
     round_index += 1
     stream_state["text"] = False
     try:
@@ -4490,6 +4480,8 @@ def chat_turn(
           on_text(answer)
         api_log_turn_total()
         return answer, generated
+      if FOLD["on"] and answer and not stream_state["text"]:
+        _fold_say(answer)
       results = []
       index = 0
       while index < len(calls):
@@ -4514,7 +4506,9 @@ def chat_turn(
             if detail:
               label = f"{label} · {detail}"
           spinner.message = _fit(label)
-          if spinner.thread is None:
+          if FOLD["on"] and len(group) == 1 and group[0].get("name") == "run_command":
+            pass  # the "Running command" line that follows says the same
+          elif spinner.thread is None:
             if sys.stdout.isatty():
               spinner.start()
             else:
@@ -5025,8 +5019,7 @@ def run():
   PROGRESS["single"] = not args.progress_single
   PROGRESS["enabled"] = args.progress
   ALLOW_MARKDOWN = args.markdown
-  if args.fold_stderr and not sys.stdout.isatty():
-    enable_fold_stderr()
+  FOLD["on"] = args.fold_stderr and not sys.stdout.isatty()
 
   # Web access always goes through the tool's own web_search / web_fetch (DuckDuckGo), for every
   # provider. Gemini's built-in google_search is no longer used.
