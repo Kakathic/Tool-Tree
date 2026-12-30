@@ -63,10 +63,11 @@ user-title = "@user_title"
 placeholder = "@chat_placeholder"
 show = true
 max-lines = 8
+fold-stderr = true
 markdown = true
 greeting = "@chat_greeting"
 script = '''
-ai_agent --markdown --progress \
+ai_agent --markdown --progress --fold-stderr \
 --memory-file "$HOME/.cache/$CHAT_ID.sql" -p "$MSG"
 '''
 params-shell = "hidden"
@@ -122,11 +123,6 @@ editable = true
 label = "Models"
 options-sh = "glog list_ai_models"
 value = "gemini-3.5-flash-lite"
-
-[[chat.params]]
-name = "AI_PROGRESS_SINGLE"
-label = "@detail_label"
-type = "switch"
 
 [[chat.params]]
 name = "AI_STREAM"

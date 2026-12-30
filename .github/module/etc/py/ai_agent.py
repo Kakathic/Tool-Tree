@@ -128,8 +128,54 @@ PROGRESS_MAX_CHARS = 4000  # status line length cap when output is a pipe (effec
 # "single": True = old style, one status line per step (each replaces the previous one).
 PROGRESS = {"enabled": False, "pending": False, "col0": True, "steps": [], "single": False}
 
+# Chat with fold-stderr = true (--fold-stderr / AI_FOLD_STDERR=1): stdout carries only the answer;
+# progress, notices and errors go to stderr, which the app shows in a collapsible block. The app
+# receives a line only when it ends with "\n" or "\r" ("\r" lets the next text replace it).
+FOLD = {"on": False, "stream": None, "open": False, "last": "", "wrote": False}
+
 def progress_enabled():
   return PROGRESS["enabled"] and not sys.stdout.isatty()
+
+class _FoldStderr:
+  """stderr in fold mode: commit the open status line so other messages do not overwrite it."""
+
+  def __init__(self, stream):
+    self.stream = stream
+
+  def write(self, text):
+    if text and FOLD["open"]:
+      FOLD["open"] = False
+      self.stream.write("\n")
+    return self.stream.write(text)
+
+  def __getattr__(self, name):
+    return getattr(self.stream, name)
+
+def enable_fold_stderr():
+  FOLD["on"] = True
+  FOLD["stream"] = sys.stderr
+  sys.stderr = _FoldStderr(sys.stderr)
+
+def _fold_progress(text, update):
+  """One log line per step, a blank line between steps; updates of the same step replace its line."""
+  text = _fit(text, PROGRESS_MAX_CHARS)
+  if update is None:
+    update = " │ " in text
+  same = update or _step_key(FOLD["last"]) == _step_key(text)
+  if not PROGRESS["col0"]:
+    sys.stdout.write("\n\n")
+    sys.stdout.flush()
+    PROGRESS["col0"] = True
+  stream = FOLD["stream"]
+  if FOLD["open"]:
+    gap = "" if same else "\n\n"
+  else:
+    gap = "\n" if FOLD["wrote"] else ""  # the previous line is already committed
+  FOLD["wrote"] = True
+  stream.write(gap + text + "\r")
+  stream.flush()
+  FOLD["open"] = True
+  FOLD["last"] = text
 
 def _fit(text, limit=None):
   text = " ".join(str(text).split())
@@ -166,6 +212,9 @@ def emit_progress(text, update=None):
   the newest step. With update=None the choice is automatic."""
   if not progress_enabled() or not text:
     return
+  if FOLD["on"]:
+    _fold_progress(text, update)
+    return
   if not PROGRESS["pending"]:
     PROGRESS["steps"] = []  # the previous status line is gone (answer written): start fresh
   steps = PROGRESS["steps"]
@@ -194,6 +243,13 @@ def _clear_progress():
   text, so a space is written first: it replaces the status line, and the newline then ends
   the (blank) line.
   """
+  if FOLD["open"]:  # fold mode: keep the last status line in the log
+    FOLD["open"] = False
+    try:
+      FOLD["stream"].write("\n")
+      FOLD["stream"].flush()
+    except Exception:
+      pass
   if PROGRESS["pending"]:
     PROGRESS["pending"] = False
     PROGRESS["col0"] = True
@@ -840,7 +896,7 @@ class Spinner:
 TOGGLE_FLAGS = (
   "--no-tools", "--lazy-tools", "--stream", "--markdown", "--code-exec", "--progress",
   "--progress-single", "--no-label", "--no-memory", "--api-log", "--api-log-full",
-  "--stream-after-tools",
+  "--stream-after-tools", "--fold-stderr",
 )
 TRUE_WORDS = ("1", "true", "yes", "on")
 FALSE_WORDS = ("0", "false", "no", "off")
@@ -925,6 +981,7 @@ ENV_HELP_GROUPS = (
     ("AI_MARKDOWN", "--markdown", "allow Markdown in answers"),
     ("AI_CODE_EXEC", "--code-exec", "Gemini only: code execution"),
     ("AI_PROGRESS", "--progress", "status line when stdout is a pipe"),
+    ("AI_FOLD_STDERR", "--fold-stderr", "chat fold-stderr = true: answer on stdout, progress on stderr"),
     ("AI_PROGRESS_SINGLE", "--progress-single", "1 = keep every step on the line"),
     ("AI_NO_LABEL", "--no-label", "hide the provider label"),
     ("AI_NO_MEMORY", "--no-memory", "one-shot mode: ignore saved memory"),
@@ -1015,6 +1072,7 @@ def parse_args():
   )
   _add_toggle(parser, "--progress-single", "AI_PROGRESS_SINGLE", '--progress: 1 = keep every step on the line; 0 = current step only (default).')
   _add_toggle(parser, "--progress", "AI_PROGRESS", 'Print a status line of what the AI is doing when stdout is a pipe.')
+  _add_toggle(parser, "--fold-stderr", "AI_FOLD_STDERR", 'For a chat with fold-stderr = true: only the answer on stdout; progress (on by default) on stderr.')
   _add_toggle(parser, "--no-label", "AI_NO_LABEL", "Hide the provider label before answers.")
   parser.add_argument(
     "--ua-preset",
@@ -1110,13 +1168,14 @@ def parse_args():
   for name, env in (
     ("no_tools", "AI_NO_TOOLS"),
     ("stream", "AI_STREAM"), ("markdown", "AI_MARKDOWN"),
-    ("code_exec", "AI_CODE_EXEC"), ("progress", "AI_PROGRESS"),
+    ("code_exec", "AI_CODE_EXEC"), ("fold_stderr", "AI_FOLD_STDERR"),
     ("progress_single", "AI_PROGRESS_SINGLE"), ("no_label", "AI_NO_LABEL"),
     ("no_memory", "AI_NO_MEMORY"), ("api_log_full", "AI_API_LOG_FULL"),
     ("stream_after_tools", "AI_STREAM_AFTER_TOOLS"),
   ):
     setattr(args, name, _resolve_toggle(parser, getattr(args, name), env))
   args.lazy_tools = _resolve_toggle(parser, args.lazy_tools, "AI_LAZY_TOOLS", True)
+  args.progress = _resolve_toggle(parser, args.progress, "AI_PROGRESS", args.fold_stderr)
   if args.question is not None and args.prompt is not None:
     parser.error(
       "Use either a positional question or --prompt, not both."
@@ -4185,7 +4244,7 @@ def run_tool_call(step, policy, ui):
     reason = check_command_guard(command) if command else None
     if not command:
       result = {"error": "Empty command."}
-    elif command_timeout == 0 or command_timeout < -1:
+    elif command_timeout is not None and (command_timeout == 0 or command_timeout < -1):
       result = {"error": "timeout must be omitted or a positive number of seconds."}
     elif command_timeout == -1:
       result = {"error": "timeout must be an integer number of seconds."}
@@ -4213,7 +4272,7 @@ def run_tool_call(step, policy, ui):
         live.start()
         result = execute_command(command, command_timeout, live.feed)
       else:
-        print(COLORS.label(live.label_full), flush=True)
+        print(COLORS.label(live.label_full), file=sys.stderr if FOLD["on"] else sys.stdout, flush=True)
         result = execute_command(command, command_timeout)
       result["command_number"] = command_number
   elif name == "web_search" and WEB_SEARCH["enabled"]:
@@ -4966,6 +5025,8 @@ def run():
   PROGRESS["single"] = not args.progress_single
   PROGRESS["enabled"] = args.progress
   ALLOW_MARKDOWN = args.markdown
+  if args.fold_stderr and not sys.stdout.isatty():
+    enable_fold_stderr()
 
   # Web access always goes through the tool's own web_search / web_fetch (DuckDuckGo), for every
   # provider. Gemini's built-in google_search is no longer used.
