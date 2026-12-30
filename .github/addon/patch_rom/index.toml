@@ -2,9 +2,49 @@
 load-toml-sh = "menuadd $PAGE_CONFIG_DIR"
 load-key-sh = "ETC=$PAGE_CONFIG_DIR langpath"
 load-text-sh = '''
-echo "PTSH=$PTSH
-SDCARD=${PTAD/$SDCARD_PATH/\/sdcard}"
+echo "PTSD=$PTSD
+PTSH=$PTSH
+SDH=$SDH
+SDCARD=${PTSD/$SDCARD_PATH/\/sdcard}"
 '''
+
+[[group]]
+[[action]]
+shell = "hidden"
+reload = true
+menu = true
+show = true
+title = "@projects_text"
+desc = "@path_text: @PTSD"
+script = '''
+slog SDH "$SDH"
+if [ ! -d "$SDC/$Name" ] || [ ! -d "$SDH/$Name" ]; then
+slog PTSD "$SDC/$Name"
+slog PTSH "$Name"
+mkdir -p "$SDH/$Name" "$SDC/$Name/out"
+elif [ -d "$SDH/$Name" ]; then
+slog PTSH "$Name"
+slog PTSD "$SDC/$Name"
+fi
+'''
+
+[[action.params]]
+name = "SDH"
+title = "@output_folder_text"
+desc = "@path_text: @SDH"
+type = "folder"
+value-sh = "glog SDH"
+path-home = "{HOME}"
+editable = true
+
+[[action.params]]
+name = "Name"
+title = "@setting_text_3"
+desc = "@config_text_1"
+label = "@option_text"
+options-sh = "findfile for $SDH"
+value-sh = "glog PTSH"
+editable = true
 
 [[menu.items]]
 title = "@check_updates"
