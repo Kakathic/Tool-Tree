@@ -61,6 +61,7 @@ Jika setuju, tekan tombol konfirmasi untuk melanjutkan."</string>
     <string name="onloading">Memuat data…</string>
     <string name="kr_shell_completed">Eksekusi skrip selesai</string>
     <string name="kr_shell_finish_error">Eksekusi selesai, terdeteksi kesalahan</string>
+    <string name="kr_shell_error_code">Kode kesalahan: %1$d</string>
     <string name="btn_copy_output">Salin</string>
     <string name="hint_shell_input">Masukkan konten untuk dikirim ke skrip</string>
     <string name="input_send_fail">Gagal mengirim, skrip telah berakhir</string>

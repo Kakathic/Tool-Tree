@@ -105,6 +105,7 @@
     <string name="kr_sdk_too_low">A rendszer verziója túl alacsony</string>
     <string name="kr_shell_completed">A szkript végrehajtása befejeződött</string>
     <string name="kr_shell_finish_error">A végrehajtás befejeződött, de hiba történt</string>
+    <string name="kr_shell_error_code">Hibakód: %1$d</string>
     <string name="kr_shortcut_create_desc">Szeretné hozzáadni a(z) „%s” elemet a kezdőképernyőhöz a gyors eléréshez?</string>
     <string name="kr_shortcut_create_fail">Parancsikon létrehozása sikertelen</string>
     <string name="kr_shortcut_create_success">A parancsikon létrehozási kérelem elküldve</string>

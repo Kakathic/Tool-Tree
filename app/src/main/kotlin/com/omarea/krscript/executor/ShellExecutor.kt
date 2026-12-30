@@ -27,7 +27,8 @@ class ShellExecutor {
         cmds: String,
         onExit: Runnable?,
         params: HashMap<String, String>?,
-        shellHandlerBase: ShellHandlerBase
+        shellHandlerBase: ShellHandlerBase,
+        captureErrorCode: Boolean = false
     ): Process? {
         if (started) {
             return null
@@ -84,7 +85,7 @@ class ShellExecutor {
                 dataOutputStream.writeBytes("sleep 0.2;\n")
 
                 val needInput = nodeInfo != null && nodeInfo.needInput
-                ScriptEnvironmen.executeShell(context, dataOutputStream, cmds, params, nodeInfo, sessionTag, needInput)
+                ScriptEnvironmen.executeShell(context, dataOutputStream, cmds, params, nodeInfo, sessionTag, needInput, captureErrorCode)
             } catch (ex: Exception) {
                 process.destroy()
             }

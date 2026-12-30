@@ -138,7 +138,8 @@ class DialogLogFragment : DialogFragment() {
                 script,
                 onExit,
                 params,
-                shellHandler
+                shellHandler,
+                captureErrorCode = true
             )
         } ?: dismissAllowingStateLoss()
     }
@@ -530,7 +531,6 @@ class DialogLogFragment : DialogFragment() {
         private val choiceLinkColor = Color.parseColor("#4FC3F7")
         private val choiceAnsweredColor = Color.parseColor("#7CFC00")
         private val choiceDisabledColor = Color.parseColor("#808080")
-        private var hasError = false
         private var lineCount = 0
 
         private val logBuffer = SpannableStringBuilder()
@@ -791,7 +791,8 @@ class DialogLogFragment : DialogFragment() {
             val finishText = if (success) {
                 context.getString(R.string.kr_script_task_finished)
             } else {
-                "${context.getString(R.string.kr_shell_finish_error)}"
+                context.getString(R.string.kr_shell_finish_error) + "\n" +
+                    context.getString(R.string.kr_shell_error_code, code)
             }
             pushNotificationLog(finishText)
             updateNotificationImmediately()
@@ -1093,7 +1094,6 @@ class DialogLogFragment : DialogFragment() {
         }
 
         override fun onError(msg: Any?) {
-            hasError = true
             updateLogWithColor(msg.toString(), errorColor)
         }
 
@@ -1156,11 +1156,13 @@ class DialogLogFragment : DialogFragment() {
         override fun onExit(msg: Any?) {
             hasExited = true
             val code = (msg as? Int) ?: -1
-            val success = !hasError && code == 0
+            // Chỉ dựa vào mã lỗi, output >&2 không tính là lỗi
+            val success = code == 0
             val finishText = if (success) {
                 context.getString(R.string.kr_shell_completed)
             } else {
-                context.getString(R.string.kr_shell_finish_error)
+                context.getString(R.string.kr_shell_finish_error) + "\n" +
+                    context.getString(R.string.kr_shell_error_code, code)
             }
             
             val finishColor = if (success) endColor else errorColor

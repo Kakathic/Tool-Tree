@@ -145,13 +145,17 @@ object ScriptEnvironmen {
         }
     }
 
-    private fun createShellCache(context: Context, script: String): String {
+    // Ghi mã lỗi của lệnh thất bại đầu tiên vào KR_ERR_FILE; nằm ở dòng 2 (vốn để trống) nên số dòng script không đổi
+    private const val ERROR_TRAP = "[ -n \"\${BASH_VERSION:-}\" ] && set -E; " +
+        "trap '__kr_c=$?; [ -z \"\${KR_ERR_FILE:-}\" ] || [ -s \"$KR_ERR_FILE\" ] || echo $__kr_c 2>/dev/null >\"$KR_ERR_FILE\"' ERR"
+
+    private fun createShellCache(context: Context, script: String, trapError: Boolean = false): String {
         val md5Hash = md5(script)
-        val relativePath = "root/$md5Hash.sh"
+        val relativePath = if (trapError) "root/${md5Hash}_trap.sh" else "root/$md5Hash.sh"
         val absolutePath = FileWrite.getPrivateFilePath(context, relativePath)
         if (File(absolutePath).exists()) return absolutePath
 
-        val bytes = ("#!/data/data/com.tool.tree/files/home/bin/bash\n\n$script").toByteArray()
+        val bytes = ("#!/data/data/com.tool.tree/files/home/bin/bash\n${if (trapError) ERROR_TRAP else ""}\n$script").toByteArray()
         return if (FileWrite.writePrivateFile(bytes, relativePath, context)) absolutePath else ""
     }
 
@@ -496,12 +500,12 @@ object ScriptEnvironmen {
         shell.doCmdSync(buildDynamicExports(context) + "\n" + environmentPath + " \"" + path + "\"")
     }
 
-    private fun getExecuteScript(context: Context, script: String?, tag: String?): String {
+    private fun getExecuteScript(context: Context, script: String?, tag: String?, trapError: Boolean): String {
         if (!inited) init(context)
         if (script.isNullOrEmpty()) return ""
 
         val script2 = script.trim()
-        val cachePath = if (script2.startsWith(ASSETS_FILE)) extractScript(context, script2) ?: script else createShellCache(context, script)
+        val cachePath = if (script2.startsWith(ASSETS_FILE)) extractScript(context, script2) ?: script else createShellCache(context, script, trapError)
         return "$environmentPath \"$cachePath\" \"$tag\""
     }
 
@@ -531,7 +535,8 @@ object ScriptEnvironmen {
         paramsArg: HashMap<String, String>?,
         nodeInfo: NodeInfoBase?,
         tag: String?,
-        needInput: Boolean = false
+        needInput: Boolean = false,
+        captureErrorCode: Boolean = false
     ) {
         val params = paramsArg ?: HashMap()
 
@@ -563,17 +568,27 @@ object ScriptEnvironmen {
 
         try {
             dataOutputStream.write(envpCmds.toString().toByteArray(StandardCharsets.UTF_8))
-            val executeScript = getExecuteScript(context, cmds, tag)
+            val executeScript = getExecuteScript(context, cmds, tag, captureErrorCode)
             if (executeScript.isEmpty()) {
                 dataOutputStream.write("exit\n".toByteArray(StandardCharsets.UTF_8))
                 dataOutputStream.flush()
                 return
             }
 
+            var runScript = executeScript
+            var exitCmd = "exit"
+            if (captureErrorCode) {
+                // Ưu tiên mã lỗi bắt được sớm nhất, không có thì lấy mã thoát của script
+                val errFile = "'${context.cacheDir.absolutePath}/$tag.err'"
+                runScript = "export KR_ERR_FILE=$errFile; rm -f $errFile; $executeScript; __kr=$?; " +
+                    "[ -s $errFile ] && __kr=$(cat $errFile); rm -f $errFile"
+                exitCmd = "exit \$__kr"
+            }
+
             if (needInput) {
-                dataOutputStream.write(("$executeScript; sleep 0.2; exit\n").toByteArray(StandardCharsets.UTF_8))
+                dataOutputStream.write(("$runScript; sleep 0.2; $exitCmd\n").toByteArray(StandardCharsets.UTF_8))
             } else {
-                dataOutputStream.write(("$executeScript\n\nsleep 0.2; exit\nexit\n").toByteArray(StandardCharsets.UTF_8))
+                dataOutputStream.write(("$runScript\n\nsleep 0.2; $exitCmd\n$exitCmd\n").toByteArray(StandardCharsets.UTF_8))
             }
             dataOutputStream.flush()
         } catch (ignored: Exception) {}

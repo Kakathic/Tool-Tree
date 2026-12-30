@@ -65,6 +65,7 @@
     <string name="onloading">Загрузка данных…</string>
     <string name="kr_shell_completed">Выполнение скрипта завершено</string>
     <string name="kr_shell_finish_error">Выполнение завершено, но произошла ошибка</string>
+    <string name="kr_shell_error_code">Код ошибки: %1$d</string>
     <string name="btn_copy_output">Копировать</string>
     <string name="hint_shell_input">Введите текст и отправьте его в скрипт</string>
     <string name="input_send_fail">Не удалось отправить, скрипт уже завершён</string>

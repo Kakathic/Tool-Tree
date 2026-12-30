@@ -64,6 +64,7 @@ Si estás de acuerdo, pulsa el botón de confirmar para continuar."</string>
     <string name="onloading">Cargando datos…</string>
     <string name="kr_shell_completed">Ejecución del script completada</string>
     <string name="kr_shell_finish_error">Ejecución finalizada, pero se produjeron errores</string>
+    <string name="kr_shell_error_code">Código de error: %1$d</string>
     <string name="btn_copy_output">Copiar</string>
     <string name="hint_shell_input">Introduce el texto y envíalo al script</string>
     <string name="input_send_fail">No se puede enviar, el script ha finalizado</string>

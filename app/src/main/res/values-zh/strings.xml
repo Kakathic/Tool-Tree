@@ -71,6 +71,7 @@
     <string name="onloading">正在加载数据…</string>
     <string name="kr_shell_completed">脚本执行完成</string>
     <string name="kr_shell_finish_error">执行已结束，发现错误</string>
+    <string name="kr_shell_error_code">错误代码: %1$d</string>
     <string name="btn_copy_output">复制</string>
     <string name="hint_shell_input">输入要发送给脚本的内容</string>
     <string name="input_send_fail">无法发送，脚本已结束</string>

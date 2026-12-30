@@ -71,6 +71,7 @@ Nếu đồng ý hãy ấn vào nút xác nhận để tiếp tục."</string>
     <string name="onloading">Đang tải dữ liệu…</string>
     <string name="kr_shell_completed">Thực thi script hoàn tất</string>
     <string name="kr_shell_finish_error">Thực thi đã kết thúc, phát hiện lỗi</string>
+    <string name="kr_shell_error_code">Mã lỗi: %1$d</string>
     <string name="btn_copy_output">Sao chép</string>
     <string name="hint_shell_input">Nhập nội dung để gửi cho script</string>
     <string name="input_send_fail">Không thể gửi, script đã kết thúc</string>
