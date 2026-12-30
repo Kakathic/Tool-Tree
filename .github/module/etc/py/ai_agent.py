@@ -62,6 +62,7 @@ DEFAULT_LANGUAGE = "English"
 API_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
 THINKING_LEVELS = ("auto", "low", "medium", "high")
 THINKING_UNSUPPORTED = set()
+ENCRYPTED_UNSUPPORTED = set()  # models that rejected encrypted reasoning
 RECENT_CONTEXT_CHARS = 12000
 SUMMARY_CHUNK_CHARS = 8000
 MAX_SUMMARY_CHARS = 6000
@@ -129,18 +130,21 @@ PROGRESS_MAX_CHARS = 4000  # status line length cap when output is a pipe (effec
 PROGRESS = {"enabled": False, "pending": False, "col0": True, "steps": [], "single": False}
 
 # Chat with fold-stderr = true (--fold-stderr / AI_FOLD_STDERR=1): stdout carries only the answer;
-# progress, notices and errors go to stderr, which the app shows in a collapsible block. Every log
-# line ends with "\n" (no carriage returns), so each step is written once and never rewritten.
-FOLD = {"on": False, "last": "", "wrote": False}
+# progress, notices and errors go to stderr, which the app shows in a collapsible block. Request
+# stage lines end with "\r" (the next line replaces them); all other entries end with "\n".
+FOLD = {"on": False, "last": "", "wrote": False, "stage": False}
+FOLD_STAGES = ("responding", "sending_request", "receiving", "processing", "thinking_stage", "composing_call")
 
 def progress_enabled():
   return PROGRESS["enabled"] and not sys.stdout.isatty()
 
-def _fold_write(text):
-  """Append one entry to the log, with a blank line between entries."""
-  sys.stderr.write(("\n" if FOLD["wrote"] else "") + text + "\n")
+def _fold_write(text, stage=False):
+  """Write a log entry with a blank line before it. A stage line is replaced by what follows."""
+  gap = "\n" if FOLD["wrote"] and not FOLD["stage"] else ""
+  sys.stderr.write(gap + text + ("\r" if stage else "\n"))
   sys.stderr.flush()
   FOLD["wrote"] = True
+  FOLD["stage"] = stage
 
 def _fold_progress(text):
   """Log a step once; live details (after " │ ") and repeats of the same step are skipped."""
@@ -149,11 +153,13 @@ def _fold_progress(text):
   if key == FOLD["last"]:
     return
   FOLD["last"] = key
+  who = responder_label()
+  stage = any(key == _step_key(_ui_text(name, who=who)) for name in FOLD_STAGES)
   if not PROGRESS["col0"]:
     sys.stdout.write("\n\n")
     sys.stdout.flush()
     PROGRESS["col0"] = True
-  _fold_write(text)
+  _fold_write(text, stage)
 
 def _fold_say(text):
   """Put what the model wrote before its tool calls in the log (stderr), not in the answer."""
@@ -1818,10 +1824,17 @@ def build_system_instruction(
     )
   if LAZY["offer"]:
     parts.append(lazy_stub())
+  if shell_enabled or files_enabled or LAZY["shell_light"] or LAZY["offer"]:
+    parts.append(
+      "For tasks that use tools: first identify the goal and what counts as done; for multi-step "
+      "work plan the steps and follow them. Gather the context needed to do it correctly before "
+      "changing anything. Do the whole task, never leave placeholders or skipped parts, and before "
+      "reporting compare the result with every part of the request."
+    )
   if shell_enabled:
     parts.append(
-      "Tool run_command on the user's device. Run only needed commands; for a given path "
-      "inspect only it (no ls/find/wc on parents or unrelated dirs); prefer read-only. Check "
+      "Tool run_command on the user's device. Run the commands the task needs, including "
+      "inspecting related files; do not browse unrelated directories; prefer read-only. Check "
       "exit codes: nonzero is a failure. Avoid unrelated side effects and destructive actions "
       "(delete, format, bulk change, overwrite) unless asked. Never expose secrets. "
       "For run_command, decide timeout per call: use a positive timeout for reads, tests, "
@@ -1834,15 +1847,22 @@ def build_system_instruction(
       "Tools: read_file, edit_file, write_file, search_files. Read each file fully once (large "
       "limit) before editing; old_text must be copied exactly. "
       "One edit_file call per file with all edits; if old_text is not found or ambiguous, "
-      "re-read only the affected lines and resend the full edits list. Work only inside the "
-      "named path; do not list/search parents, siblings or cwd unless required (e.g. resolving "
-      "an import), and never scan for an overview. Prefer edit_file over rewriting; change only "
+      "re-read only the affected lines and resend the full edits list. Start from the named "
+      "path; read related files (imports, callers, config) when needed to get the change right, "
+      "but do not browse unrelated directories. Prefer edit_file over rewriting; change only "
       "what is needed and preserve behavior, structure, interfaces, naming, encoding, line "
       "endings, language and format; check directly dependent code. Never overwrite user data "
       "or reveal secrets. "
       + ("Use search_files instead of shell grep/find." if shell_enabled else "")
     ).rstrip())
   if shell_enabled or files_enabled:
+    parts.append(
+      "Translating or rewriting a whole file: process every line; never copy an untranslated or "
+      "unchanged section as filler. Work through a long file in sections. Afterwards check for "
+      "leftovers: search the result for text of the source language (for example a regex of its "
+      "characters), and if it cannot be told apart that way, read the whole result once. This "
+      "check is required even though writes are already verified."
+    )
     batch = (
       "Group independent operations into the fewest tool calls; run dependent ones "
       "sequentially, using each result before the next step. "
@@ -1872,7 +1892,8 @@ def build_system_instruction(
         "Before reporting completion, verify the actual result without unnecessary rounds. "
         "edit_file and write_file already read the file back from disk and report "
         "verified, changed and, for .py and .json files, syntax_check: do not re-read an "
-        "edited file or repeat a check that the result already reports. "
+        "edited file or repeat a check that the result already reports (except the leftover check "
+        "after translating or rewriting a whole file). "
         "Exception: they do not detect duplicates. When an edit adds keys, variables, "
         "entries, functions or similar named items, each must exist exactly once in the "
         "file. Before editing, check the content you already read for an existing "
@@ -2026,8 +2047,9 @@ def _reasoning_effort_supported(provider, model):
   """Return whether this endpoint/model should receive reasoning_effort."""
   name = (provider or "").lower()
   model_id = (model or "").lower()
-  if name == "openai":
-    return model_id.startswith(("o1", "o3", "o4", "gpt-5"))
+  if name in ("openai", "codex"):
+    # o-series, GPT-5 and later, and Codex models
+    return bool(re.match(r"o\d|gpt-([5-9]|\d\d)", model_id)) or "codex" in model_id
   if name == "openrouter":
     # OpenRouter forwards this only for known reasoning families.
     return any(token in model_id for token in ("/o1", "/o3", "/o4", "gpt-5", "reasoning", "thinking"))
@@ -2039,7 +2061,9 @@ def _compatible_messages(history, instruction):
     if not isinstance(item, dict):
       continue
     kind = item.get("type")
-    if kind == "user_input":
+    if kind == "reasoning" and ACTIVE_PROVIDER["name"] == "codex":
+      messages.append({"role": "reasoning", "item": item["item"]})
+    elif kind == "user_input":
       messages.append({"role": "user", "content": _image_input_content(item.get("content", ""))})
     elif kind == "model_output":
       text_parts = [part.get("text", "") for part in item.get("content", []) if isinstance(part, dict) and part.get("type") == "text"]
@@ -2130,7 +2154,9 @@ def call_compatible_api(api_key, model, history, instruction, language, thinking
       role = message.get("role")
       if role == "system":
         continue
-      if role == "assistant" and message.get("tool_calls"):
+      if role == "reasoning":
+        response_input.append(message["item"])
+      elif role == "assistant" and message.get("tool_calls"):
         content = message.get("content")
         if content:
           response_input.append({"role": "assistant", "content": content})
@@ -2162,7 +2188,14 @@ def call_compatible_api(api_key, model, history, instruction, language, thinking
   thinking_key = (ACTIVE_PROVIDER["name"], model)
   if (thinking != "auto" and thinking_key not in THINKING_UNSUPPORTED
       and _reasoning_effort_supported(ACTIVE_PROVIDER["name"], model)):
-    payload["reasoning_effort"] = thinking
+    if use_responses:
+      payload["reasoning"] = {"effort": thinking}
+    else:
+      payload["reasoning_effort"] = thinking
+  if use_responses and model not in ENCRYPTED_UNSUPPORTED and _reasoning_effort_supported("codex", model):
+    # Stateless reasoning: the server returns it encrypted and it is sent back after tool calls.
+    payload["store"] = False
+    payload["include"] = ["reasoning.encrypted_content"]
   tools = _compatible_tools(shell_enabled, files_enabled)
   if use_responses:
     tools = [item.get("function", {}) | {"type": "function"} for item in tools]
@@ -2185,9 +2218,16 @@ def call_compatible_api(api_key, model, history, instruction, language, thinking
     opened = _compatible_urlopen(build_request(), timeout, status_callback)
   except RuntimeError as exc:
     text = str(exc).lower()
-    if "reasoning_effort" in payload and "http 400" in text and ("reason" in text or "thinking" in text):
+    effort_key = "reasoning" if use_responses else "reasoning_effort"
+    if "include" in payload and "http 400" in text and "encrypted" in text:
+      # The model or gateway has no encrypted reasoning: go on without it.
+      del payload["include"]
+      ENCRYPTED_UNSUPPORTED.add(model)
+      payload["input"] = [item for item in payload["input"] if item.get("type") != "reasoning"]
+      opened = _compatible_urlopen(build_request(), timeout, status_callback)
+    elif effort_key in payload and "http 400" in text and ("reason" in text or "thinking" in text):
       THINKING_UNSUPPORTED.add(thinking_key)
-      del payload["reasoning_effort"]
+      del payload[effort_key]
       print(COLORS.error(_ui_text("thinking_unsupported", model=model)), file=sys.stderr)
       opened = _compatible_urlopen(build_request(), timeout, status_callback)
     else:
@@ -2281,6 +2321,9 @@ def _compatible_read(opened, payload, stream_callback, status_callback=None):
         for content in item.get("content", []) or []:
           if content.get("type") in ("output_text", "text") and content.get("text"):
             answer_parts.append(content["text"])
+      elif item_type == "reasoning" and item.get("encrypted_content"):
+        kept = {key: item[key] for key in ("type", "id", "summary", "encrypted_content") if key in item}
+        steps.append({"type": "reasoning", "item": kept})
       elif item_type == "function_call":
         raw_args = item.get("arguments") or "{}"
         try:
@@ -2289,6 +2332,8 @@ def _compatible_read(opened, payload, stream_callback, status_callback=None):
           arguments = {}
         steps.append({"type": "function_call", "id": item.get("call_id") or item.get("id"), "name": item.get("name", ""), "arguments": arguments})
     answer = "\n".join(answer_parts).strip()
+    if not any(step["type"] == "function_call" for step in steps):
+      steps = []  # reasoning only matters for the tool results that follow
     if answer:
       steps.insert(0, {"type": "model_output", "content": [{"type": "text", "text": answer}]})
     if not steps:
@@ -3628,6 +3673,8 @@ def _api_describe_steps(steps, thought_text=""):
     if not isinstance(step, dict):
       continue
     kind = step.get("type", "?")
+    if kind == "reasoning":
+      continue
     texts = []
     if kind == "function_call":
       lines.append(f"  call    {step.get('name', '')} " + _api_clip(step.get("arguments") or {}, 1500))
@@ -4363,6 +4410,8 @@ def compact_working(working, start, protect_from, limit=CONTEXT_COMPACT_CHARS):
   Only function_result items in working[start:protect_from] are replaced (oldest first,
   largest results only); the results of the latest round and the stored steps are kept."""
   def size(item):
+    if isinstance(item, dict) and item.get("type") == "reasoning":
+      return 0  # encrypted blob: it must not push tool results out of the context
     return len(json.dumps(item, ensure_ascii=False, default=str))
   total = sum(size(item) for item in working)
   if total <= limit:
@@ -5465,7 +5514,8 @@ def run():
         "type": "user_input",
         "content": message,
       })
-      history.extend(generated_steps)
+      # Reasoning blobs are only needed inside the turn that produced them
+      history.extend(step for step in generated_steps if step.get("type") != "reasoning")
       history = compact_old_turns(history)
       history = trim_history(history)
     except KeyboardInterrupt:
