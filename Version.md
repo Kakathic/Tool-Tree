@@ -1,5 +1,11 @@
 ### Changelog
 
+**Version: 1.6.4 (31-11-2026)**
+
++ Last updated in 2026
++ Fix a few minor bugs.
++ Upgrade AI agents to be smarter.
+
 **Version: 1.6.3 (18-11-2026)**
 
 + Minor update

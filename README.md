@@ -45,6 +45,8 @@ amlogic, apk, apex, capex, squashfs, ...
 
 ## 📲 Download
 
++ Turn off Play Protect to be able to install APKs.
+
 + **[Stable Version](https://github.com/Kakathic/Tool-Tree/releases/latest)**
 + **[Beta](https://github.com/Kakathic/Tool-Tree/releases/tag/beta)**
 
