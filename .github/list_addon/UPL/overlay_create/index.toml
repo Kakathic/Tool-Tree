@@ -46,3 +46,32 @@ desc = "@home_text_6"
 placeholder = "values-vi,values-zh-rCN"
 type = "text"
 value-sh = "glog extract_folder_lang_text"
+
+[[group]]
+[[action]]
+warn = "@lang_warn"
+title = "@lang_title"
+desc = "@lang_desc"
+script = """
+slog lang_source_folder "$lang_source_folder"
+slog lang_apk_folder "$lang_apk_folder"
+$PAGE_CONFIG_DIR/langapk.bash
+"""
+
+[[action.params]]
+name = "lang_source_folder"
+title = "@lang_source_title"
+desc = "@lang_source_desc"
+type = "folder"
+value-sh = "glog lang_source_folder"
+required = true
+editable = true
+
+[[action.params]]
+name = "lang_apk_folder"
+title = "@lang_apk_title"
+desc = "@lang_apk_desc"
+type = "folder"
+value-sh = "glog lang_apk_folder"
+required = true
+editable = true

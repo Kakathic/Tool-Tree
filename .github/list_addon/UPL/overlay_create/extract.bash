@@ -16,6 +16,7 @@ if [[ ! -f $HOME/.local/share/apktool/framework/18.apk ]]; then
         pathapkz="$(pm path $vcx | cut -d ':' -f2)"
         [ -f "$pathapkz" ] && apktool if "$pathapkz"
     done
+    echo
 fi
 
 echo "$overlay_text_4"
